@@ -392,11 +392,11 @@ MechoCPM/
 |   |                               elastic_stress, medium_label
 |   |-- analysis/                   run_parameter_sweep, compute_ocv_hysteresis, voltage_summary
 |   `-- plotting/                   plot_voltage_soc, plot_voltage_time, plot_current_time, plot_potential, plot_external_stress,
-|                                   plot_phase_fraction, plot_filling_spread, plot_filling_ratio, plot_ocv_hysteresis,
+|                                   plot_phase_fraction, plot_filling_spread, plot_filling_ratio, plot_filling_state, plot_ocv_hysteresis,
 |                                   plot_gibbs_minimisers, plot_results_comparison, new_figure, make_fixed_figure
 |-- docs/solver_formulation.md      how the model is integrated in time
 |-- examples/                       example_01 ... example_09, run_all_examples
-|-- tests/                          test_thermodynamics, test_solver, test_cccv, test_examples, test_plotting, data/original_code_reference.mat
+|-- tests/                          test_thermodynamics, test_solver, test_cccv, test_examples, test_plotting, test_plot_filling_state, data/original_code_reference.mat
 `-- .github/workflows/tests.yml     runs the tests on every push
 ```
 
@@ -429,6 +429,7 @@ For the electrode potential:
 | `compute_ocv_hysteresis` | Single-particle branches (single phase with stable/metastable/unstable parts, mixed-phase line) and the lithiation and delithiation paths, as `mu` and `Phi` |
 | `plot_phase_fraction(sols, labels)` | Number fraction of phase-separated particles against SoC |
 | `plot_filling_spread(sols, labels)` | Standard deviation of `c_avg` over the size groups, `std(sol.theta, 0, 2)`, against SoC: zero while the groups fill uniformly, growing once the mosaic instability sets in |
+| `plot_filling_state(sols, ...)` | `c_avg` of every group against time, red while phase separated, with a strip shaded in blue by the phase-separated fraction; one row per solution, stacked at JES two-column width (17.8 cm, 8 pt). Options include `'SaveAs'`, `'FracMax'`, `'Highlight'`, `'ShowMosaic'` |
 | `plot_gibbs_minimisers` | Fig. 3a,b: single- and mixed-phase branches |
 | `plot_ocv_hysteresis(ocv)`, `plot_ocv_hysteresis(ocv, [], 'Phi')` | Fig. 3c,d: cycling paths as `mu`, or as the equilibrium potential `-mu*R_g*T/F` [mV] |
 
