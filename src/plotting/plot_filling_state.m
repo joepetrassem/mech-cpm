@@ -256,15 +256,16 @@ dbg('colour scale');
 if strlength(string(o.SaveAs)) > 0
     file = char(o.SaveAs);
     [~, ~, ext] = fileparts(file);
+    dpi = ceil(o.Resolution/sc);   % exportgraphics needs an integer; ceil keeps >= Resolution at true size
     if strcmpi(ext, '.pdf')
         exportgraphics(fig, file, 'ContentType', 'vector', 'BackgroundColor', 'white');
     else
-        exportgraphics(fig, file, 'Resolution', o.Resolution/sc, 'BackgroundColor', 'white');
+        exportgraphics(fig, file, 'Resolution', dpi, 'BackgroundColor', 'white');
     end
     if sc < 1
         fprintf(['plot_filling_state: drawn at %.0f%% of true size to fit the screen; ' ...
-                 'exported at %.0f dpi = %d dpi at %.1f cm wide.\n'], ...
-                100*sc, o.Resolution/sc, round(o.Resolution), W/sc);
+                 'exported at %d dpi = %d dpi at %.1f cm wide.\n'], ...
+                100*sc, dpi, round(dpi*sc), W/sc);
     end
 end
 end
