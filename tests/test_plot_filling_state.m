@@ -126,6 +126,26 @@ f = linspace(0, 1, 1024);
 verifyEqual(testCase, cm(i10, :), [0.13 0.57 0.55], 'AbsTol', 0.01); % teal at f = 0.1
 end
 
+function test_stress_panel(testCase)
+sol = fake_plastic_sol();
+[~, ax] = plot_filling_state(sol);
+verifyEmpty(testCase, ax(1).stress);                      % off by default
+[~, ax] = plot_filling_state(sol, 'ShowStress', true);
+at = ax(1).stress;
+verifyNotEmpty(testCase, at);
+% Same width and time axis as the c_avg axes, and below the strip
+verifyEqual(testCase, at.Position([1 3]), ax(1).main.Position([1 3]), 'AbsTol', 1e-9);
+verifyEqual(testCase, at.XLim, ax(1).main.XLim);
+verifyLessThan(testCase, at.Position(2), ax(1).strip.Position(2));
+verifyEqual(testCase, at.YLim, 1.15*0.8*[-1 1], 'AbsTol', 1e-9);
+% Dashed lines at +/- sigma_y, yield shading, time label on the stress axes
+dashed = findobj(at, 'Type', 'line', 'LineStyle', '--');
+verifyEqual(testCase, sort(cellfun(@(y) y(1), get(dashed, 'YData'))), [-0.8; 0.8]);
+verifyNumElements(testCase, findobj(at, 'Type', 'image'), 1);
+verifyEqual(testCase, at.XLabel.String, 'Time (h)');
+verifyEmpty(testCase, ax(1).strip.XLabel.String);
+end
+
 % -------------------------------------------------------------------------
 function sol = fake_plastic_sol()
 % fake_sol with a plastic shell that is yielded (in compression) between
