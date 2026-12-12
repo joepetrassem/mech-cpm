@@ -46,6 +46,17 @@ function [fig, ax] = plot_filling_state(sols, varargin)
 %     'FracColormap' n x 3 colour map for the strip and its colour scale.
 %                    Default: white at 0, pale -> mid blue at min(0.1,
 %                    FracMax/2) -> dark blue at FracMax.
+%     'ShowStress'   Add an axes of the external stress sig_ext of every
+%                    group below each row's strip, on the same time axis
+%                    and width (grey single phase, red phase separated,
+%                    dashed lines at +/- sigma_y for a plastic shell, and
+%                    the same yield shading). Default false.
+%     'YieldShadeAxes' Which axes carry the yield shading: 'auto' (default:
+%                    the stress axes when ShowStress is on, otherwise the
+%                    c_avg axes), 'main', 'stress' or 'both'.
+%     'StressHeight' Height of the stress axes in cm. Default 2.2.
+%     'StressLabel'  y label of the stress axes. Default
+%                    '\sigma_{rr}^{\rm ext}'.
 %     'FracTicks'    Tick positions on the colour scale, e.g. [0 0.1 0.5 1]
 %                    to mark the low fractions a non-linear colour map
 %                    resolves. Default [] (0, FracMax/2, FracMax).
@@ -88,6 +99,10 @@ addParameter(ip, 'Highlight', [], @isnumeric);
 addParameter(ip, 'ShowYield', 'auto', @valid_show_yield);
 addParameter(ip, 'YieldTol', 0.05, @(x) isscalar(x) && x >= 0 && x < 1);
 addParameter(ip, 'YieldColor', [0.99 0.90 0.74], @(x) isnumeric(x) && numel(x) == 3 && all(x >= 0 & x <= 1));
+addParameter(ip, 'ShowStress', false, @(x) isscalar(x) && (islogical(x) || isnumeric(x)));
+addParameter(ip, 'YieldShadeAxes', 'auto', @(x) any(strcmpi(char(x), {'auto', 'main', 'stress', 'both'})));
+addParameter(ip, 'StressHeight', 2.2, @(x) isscalar(x) && x > 0);
+addParameter(ip, 'StressLabel', '\sigma_{rr}^{\rm ext}', @(x) ischar(x) || isstring(x));
 addParameter(ip, 'FracTicks', [], @(x) isempty(x) || (isnumeric(x) && isvector(x)));
 addParameter(ip, 'FracColormap', [], @(x) isempty(x) || (isnumeric(x) && size(x, 2) == 3 && size(x, 1) >= 2));
 addParameter(ip, 'Width', 17.8, @(x) isscalar(x) && x > 0);
@@ -109,7 +124,16 @@ grey  = [0.72 0.72 0.72];
 red   = [0.80 0.10 0.10];
 ref   = [0.25 0.25 0.25];
 yc = o.YieldColor(:)';
+ycl = 0.75*yc;                    % darker shade of the yield colour for the +/- sigma_y lines
 any_yield = false;
+any_sigy  = false;
+show_stress = logical(o.ShowStress);
+shade_on = lower(char(o.YieldShadeAxes));
+if strcmp(shade_on, 'auto')
+    if show_stress, shade_on = 'stress'; else, shade_on = 'main'; end
+end
+shade_main   = any(strcmp(shade_on, {'main', 'both'}));
+shade_stress = show_stress && any(strcmp(shade_on, {'stress', 'both'}));
 
 % ---------------------------------------------- data common to all rows --
 frac = cell(nr, 1);
@@ -143,9 +167,11 @@ L  = 1.30;  R  = 0.30;            % left/right margins
 T  = 1.25;  B  = 0.95;            % top margin (legend, colour bar), bottom (x label)
 g1 = 0.08;                        % gap between a row's axes and its strip
 g2 = 0.30;                        % gap between rows
-hM = o.MainHeight;  hS = o.StripHeight;
+g3 = 0.15;                        % gap between a strip and its stress axes
+hM = o.MainHeight;  hS = o.StripHeight;  hT = o.StressHeight*show_stress;
 W  = o.Width;  Wp = W - L - R;
-H  = T + B + nr*(hM + g1 + hS) + (nr - 1)*g2;
+hR = hM + g1 + hS + show_stress*(g3 + hT);      % height of one row
+H  = T + B + nr*hR + (nr - 1)*g2;
 
 % Never open a window larger than the screen: in R2025a an oversized
 % figure can stall the first draw (and so any export). If the true-size
@@ -159,8 +185,8 @@ scr = get(groot, 'ScreenSize');
 set(groot, 'Units', units0);
 bar_cm = 3.0;                                  % title bar, toolbar and taskbar
 sc = min([1, (scr(4) - bar_cm)/H, (scr(3) - 1)/W]);
-L = sc*L;  R = sc*R;  T = sc*T;  B = sc*B;  g1 = sc*g1;  g2 = sc*g2;
-hM = sc*hM;  hS = sc*hS;  W = sc*W;  Wp = sc*Wp;  H = sc*H;
+L = sc*L;  R = sc*R;  T = sc*T;  B = sc*B;  g1 = sc*g1;  g2 = sc*g2;  g3 = sc*g3;
+hM = sc*hM;  hS = sc*hS;  hT = sc*hT;  hR = sc*hR;  W = sc*W;  Wp = sc*Wp;  H = sc*H;
 fs = sc*o.FontSize;
 
 pos = [scr(1) + 0.5, max(scr(2) + 0.5, scr(2) + scr(4) - bar_cm - H + 0.5), W, H];
@@ -172,7 +198,7 @@ set(fig, 'DefaultAxesFontSize', fs, 'DefaultAxesFontName', o.FontName, ...
 
 dbg = @(msg) debug_step(o.Debug, msg);
 dbg('empty figure');
-ax = struct('main', cell(nr, 1), 'strip', cell(nr, 1));
+ax = struct('main', cell(nr, 1), 'strip', cell(nr, 1), 'stress', cell(nr, 1));
 for k = 1:nr
     sol = sols{k};
     p   = sol.params;
@@ -182,8 +208,9 @@ for k = 1:nr
     s   = sol.s(keep, :);
     fk  = frac{k}(keep);
 
-    y_main  = H - T - (k - 1)*(hM + g1 + hS + g2) - hM;
-    y_strip = y_main - g1 - hS;
+    y_main   = H - T - (k - 1)*(hR + g2) - hM;
+    y_strip  = y_main - g1 - hS;
+    y_stress = y_strip - g3 - hT;
 
     % ----------------------------------------------------- main axes --
     am = axes(fig, 'Units', 'centimeters', 'Position', [L y_main Wp hM]);
@@ -197,13 +224,17 @@ for k = 1:nr
     % Background shaded where the plastic shells are yielded (drawn first,
     % so the particle lines and the grid sit on top of it)
     fy = yield_fraction(sol, o.ShowYield, o.YieldTol);
+    yield_img = [];
     if ~isempty(fy)
         nb = 3000;  dt = t_max/nb;
         row = strip_row(sol.t(:)/3600, fy, t_max, nb);          % full data, not thinned
         rgb = 1 - row(:).*(1 - yc);                             % blend white -> YieldColor
-        image(am, 'XData', [dt/2, t_max - dt/2], 'YData', [0 1], ...
-            'CData', repmat(reshape(rgb, [1 nb 3]), [2 1 1]), 'HandleVisibility', 'off');
-        any_yield = true;
+        yield_img = repmat(reshape(rgb, [1 nb 3]), [2 1 1]);
+        if shade_main
+            image(am, 'XData', [dt/2, t_max - dt/2], 'YData', [0 1], ...
+                'CData', yield_img, 'HandleVisibility', 'off');
+        end
+        any_yield = shade_main || shade_stress;
         dbg(sprintf('row %d: yield shading', k));
     end
 
@@ -253,15 +284,59 @@ for k = 1:nr
     set(as, 'XTick', get(am, 'XTick'));
     ylabel(as, 'f_{\rm ps}', 'Interpreter', 'tex', 'Rotation', 0, ...
         'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle');
-    if k < nr
+    if k < nr || show_stress
         set(as, 'XTickLabel', {});
     else
         xlabel(as, 'Time (h)');
     end
-
     dbg(sprintf('row %d: strip labels', k));
-    ax(k).main  = am;
-    ax(k).strip = as;
+
+    % ---------------------------------------------- external stress --
+    at = gobjects(0);
+    if show_stress
+        at = axes(fig, 'Units', 'centimeters', 'Position', [L y_stress Wp hT]);
+        hold(at, 'on'); box(at, 'on'); grid(at, 'on');
+        set(at, 'Layer', 'top', 'LineWidth', sc*0.5, 'GridAlpha', 0.12, ...
+            'XLim', [0 t_max], 'YDir', 'normal', 'TickLength', [0.006 0.006]);
+        if isfield(sol, 'sig_ext') && ~isempty(sol.sig_ext)
+            sg = sol.sig_ext(keep, :);
+            sy = 0;
+            if isfield(p, 'external_medium') && strcmpi(p.external_medium, 'plastic') ...
+                    && isfield(p, 'sigma_y') && p.sigma_y > 0
+                sy = p.sigma_y;
+            end
+            ymax = max([1.15*sy, 1.05*max(abs(sg(:))), eps]);
+            set(at, 'YLim', [-ymax ymax]);
+            if ~isempty(yield_img) && shade_stress
+                image(at, 'XData', [dt/2, t_max - dt/2], 'YData', [-ymax ymax], ...
+                    'CData', yield_img, 'HandleVisibility', 'off');
+            end
+            plot(at, t, sg, '-', 'Color', grey, 'LineWidth', sc*0.5, 'HandleVisibility', 'off');
+            plot(at, t, masked(sg, s ~= 0), '-', 'Color', red, 'LineWidth', sc*0.8, 'HandleVisibility', 'off');
+            if sy > 0
+                draw_hlines(at, [-sy sy], '--', ycl, sc*0.8);
+                any_sigy = true;
+            end
+            for i = hl(:)'
+                plot(at, t, sg(:, i), '-', 'Color', [0 0 0], 'LineWidth', sc*1.2, 'HandleVisibility', 'off');
+            end
+        else
+            text(at, 0.5, 0.5, 'no external stress in this solution', 'Units', 'normalized', ...
+                'HorizontalAlignment', 'center', 'Color', [0.4 0.4 0.4]);
+        end
+        set(at, 'XTick', get(am, 'XTick'));
+        ylabel(at, char(o.StressLabel), 'Interpreter', 'tex');
+        if k < nr
+            set(at, 'XTickLabel', {});
+        else
+            xlabel(at, 'Time (h)');
+        end
+        dbg(sprintf('row %d: stress axes', k));
+    end
+
+    ax(k).main   = am;
+    ax(k).strip  = as;
+    ax(k).stress = at;
 end
 % No linkaxes: every axes already has XLim = [0 t_max], and linkaxes forces a
 % limit recalculation over all line data, which is very slow for long runs.
@@ -277,6 +352,9 @@ if o.ShowCritical && any(cellfun(@(x) isfield(x.params, 'phase_separation') && x
 end
 if ~isempty(c_mosaic)
     h(end+1) = plot(am, NaN, NaN, '-.', 'Color', ref, 'LineWidth', sc*0.6, 'DisplayName', 'Mosaic spinodal');
+end
+if any_sigy
+    h(end+1) = plot(am, NaN, NaN, '--', 'Color', ycl, 'LineWidth', sc*0.8, 'DisplayName', 'Yield stress, \pm\sigma_y');
 end
 if any_yield
     h(end+1) = patch(am, NaN, NaN, yc, 'EdgeColor', [0.6 0.6 0.6], 'LineWidth', sc*0.3, ...
