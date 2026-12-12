@@ -106,6 +106,26 @@ verifyEmpty(testCase, findobj(ax.main, 'Type', 'image'));
 verifyEmpty(testCase, findobj(ax.main, 'Type', 'image'));
 end
 
+function test_colour_scale_ticks(testCase)
+fig = plot_filling_state(fake_sol(1, true), 'FracMax', 1, 'FracTicks', [0 0.1 0.5 1 2]);
+ac = findobj(fig, 'Type', 'axes', 'XAxisLocation', 'top');
+verifyNumElements(testCase, ac, 1);
+verifyEqual(testCase, ac.XTick, [0 0.1 0.5 1]);           % ticks beyond FracMax dropped
+fig = plot_filling_state(fake_sol(1, true), 'FracMax', 1);
+ac = findobj(fig, 'Type', 'axes', 'XAxisLocation', 'top');
+verifyEqual(testCase, ac.XTick, [0 0.5 1]);               % default unchanged
+end
+
+function test_phase_fraction_colormap(testCase)
+cm = phase_fraction_colormap(1024, 1);
+verifySize(testCase, cm, [1024 3]);
+verifyEqual(testCase, cm(1, :), [1 1 1]);                 % zero is white
+verifyEqual(testCase, cm(2, :), [0.99 0.91 0.14], 'AbsTol', 1e-12);   % any nonzero fraction is yellow
+f = linspace(0, 1, 1024);
+[~, i10] = min(abs(f - 0.1));
+verifyEqual(testCase, cm(i10, :), [0.13 0.57 0.55], 'AbsTol', 0.01); % teal at f = 0.1
+end
+
 % -------------------------------------------------------------------------
 function sol = fake_plastic_sol()
 % fake_sol with a plastic shell that is yielded (in compression) between
