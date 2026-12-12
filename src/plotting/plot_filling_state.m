@@ -5,7 +5,18 @@ function [fig, ax] = plot_filling_state(sols, varargin)
 %   group against time, with each line grey while the group is single phase
 %   (s = 0) and red while it is phase separated (s = +/-1). A thin strip
 %   under the axes is shaded in blue by the number fraction of particles
-%   that are phase separated at each time (darker = larger fraction).
+%   that are phase separated at each time (darker = larger fraction). Zero
+%   is white and any nonzero fraction is at least pale blue. The shading is
+%   linear in the fraction, with the mid blue at a fraction of 0.1 or at
+%   half the scale, whichever is smaller: small scales (e.g. 0.08) keep
+%   clusters and single packets distinct, and on a scale of 1 fractions of
+%   about 0.1 are not washed out.
+%
+%   For a plastic external medium (params.external_medium = 'plastic',
+%   sigma_y > 0), the background of the c_avg axes is shaded wherever the
+%   shells are yielded, |sig_ext| >= (1 - YieldTol)*sigma_y. The shade is
+%   blended in proportion to the number fraction of particles whose shell
+%   is yielded, so a fully yielded ensemble gives the full YieldColor.
 %
 %   PLOT_FILLING_STATE({sol1, sol2, sol3}) stacks one row per solution,
 %   top to bottom, in a single figure sized for a two-column JES figure
@@ -25,6 +36,16 @@ function [fig, ax] = plot_filling_state(sols, varargin)
 %     'ShowMosaic'   Draw the mosaic spinodal, mu_chem'(c) = 0 (dash-dot).
 %                    Default false.
 %     'Highlight'    Group indices to draw thicker. Default [].
+%     'ShowYield'    Shade the background where the plastic shells are
+%                    yielded: 'auto' (default; rows with a plastic medium
+%                    and a sig_ext field), true or false.
+%     'YieldTol'     Relative tolerance for counting a shell as yielded.
+%                    Default 0.05 (|sig_ext| within 5% of sigma_y).
+%     'YieldColor'   RGB of a fully yielded background. Default light amber
+%                    [0.99 0.90 0.74].
+%     'FracColormap' n x 3 colour map for the strip and its colour scale.
+%                    Default: white at 0, pale -> mid blue at min(0.1,
+%                    FracMax/2) -> dark blue at FracMax.
 %     'Width'        Figure width in cm. Default 17.8 (JES two-column).
 %                    The legend and colour bar share the top margin, which
 %                    needs about 16 cm; narrower figures will overlap.
@@ -61,6 +82,10 @@ addParameter(ip, 'FracMax', [], @(x) isempty(x) || (isscalar(x) && x > 0));
 addParameter(ip, 'ShowCritical', true, @(x) islogical(x) || isnumeric(x));
 addParameter(ip, 'ShowMosaic', false, @(x) islogical(x) || isnumeric(x));
 addParameter(ip, 'Highlight', [], @isnumeric);
+addParameter(ip, 'ShowYield', 'auto', @valid_show_yield);
+addParameter(ip, 'YieldTol', 0.05, @(x) isscalar(x) && x >= 0 && x < 1);
+addParameter(ip, 'YieldColor', [0.99 0.90 0.74], @(x) isnumeric(x) && numel(x) == 3 && all(x >= 0 & x <= 1));
+addParameter(ip, 'FracColormap', [], @(x) isempty(x) || (isnumeric(x) && size(x, 2) == 3 && size(x, 1) >= 2));
 addParameter(ip, 'Width', 17.8, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'MainHeight', 3.4, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'StripHeight', 0.55, @(x) isscalar(x) && x > 0);
@@ -79,8 +104,8 @@ labels = cellstr(o.Labels);
 grey  = [0.72 0.72 0.72];
 red   = [0.80 0.10 0.10];
 ref   = [0.25 0.25 0.25];
-cmap  = interp1([0 0.5 1], [1 1 1; 0.42 0.68 0.84; 0.03 0.19 0.42], ...
-                linspace(0, 1, 256));     % white -> light blue -> dark blue
+yc = o.YieldColor(:)';
+any_yield = false;
 
 % ---------------------------------------------- data common to all rows --
 frac = cell(nr, 1);
@@ -100,6 +125,11 @@ if isempty(f_max)
     else
         f_max = min(1, ceil(f_max/0.1)*0.1);
     end
+end
+if isempty(o.FracColormap)
+    cmap = frac_colormap(256, f_max);     % see FRAC_COLORMAP
+else
+    cmap = o.FracColormap;
 end
 c_mosaic = [];
 if o.ShowMosaic, c_mosaic = mosaic_spinodals(); end
@@ -155,10 +185,23 @@ for k = 1:nr
     am = axes(fig, 'Units', 'centimeters', 'Position', [L y_main Wp hM]);
     hold(am, 'on'); box(am, 'on'); grid(am, 'on');
     set(am, 'Layer', 'top', 'LineWidth', sc*0.5, 'GridAlpha', 0.12, ...
-        'XLim', [0 t_max], 'YLim', [0 1], 'YTick', 0:0.25:1, ...
+        'XLim', [0 t_max], 'YLim', [0 1], 'YDir', 'normal', 'YTick', 0:0.25:1, ...
         'XTickLabel', {}, ...
         'TickLength', [0.006 0.006]);
     dbg(sprintf('row %d: main axes', k));
+
+    % Background shaded where the plastic shells are yielded (drawn first,
+    % so the particle lines and the grid sit on top of it)
+    fy = yield_fraction(sol, o.ShowYield, o.YieldTol);
+    if ~isempty(fy)
+        nb = 3000;  dt = t_max/nb;
+        row = strip_row(sol.t(:)/3600, fy, t_max, nb);          % full data, not thinned
+        rgb = 1 - row(:).*(1 - yc);                             % blend white -> YieldColor
+        image(am, 'XData', [dt/2, t_max - dt/2], 'YData', [0 1], ...
+            'CData', repmat(reshape(rgb, [1 nb 3]), [2 1 1]), 'HandleVisibility', 'off');
+        any_yield = true;
+        dbg(sprintf('row %d: yield shading', k));
+    end
 
     plot(am, t, th, '-', 'Color', grey, 'LineWidth', sc*0.5, 'HandleVisibility', 'off');
     dbg(sprintf('row %d: grey particle lines (%d x %d)', k, size(th, 1), size(th, 2)));
@@ -195,7 +238,8 @@ for k = 1:nr
 
     % --------------------------------------------------------- strip --
     as = axes(fig, 'Units', 'centimeters', 'Position', [L y_strip Wp hS]);
-    image(as, 'XData', [0 t_max], 'YData', 0.5, 'CData', strip_row(t, fk, t_max, 3000), ...
+    nb = 3000;  dt = t_max/nb;
+    image(as, 'XData', [dt/2, t_max - dt/2], 'YData', 0.5, 'CData', strip_row(t, fk, t_max, nb), ...
         'CDataMapping', 'scaled');            % one-row image: cheap to draw and export
     colormap(as, cmap);
     set(as, 'CLim', [0 f_max], 'XLim', [0 t_max], 'YLim', [0 1], 'YDir', 'normal', 'YTick', [], ...
@@ -230,8 +274,12 @@ end
 if ~isempty(c_mosaic)
     h(end+1) = plot(am, NaN, NaN, '-.', 'Color', ref, 'LineWidth', sc*0.6, 'DisplayName', 'Mosaic spinodal');
 end
-pos_main = get(am, 'Position');
-lg = legend(am, h, 'NumColumns', 2, 'Box', 'off', 'Interpreter', 'tex', 'AutoUpdate', 'off');
+if any_yield
+    h(end+1) = patch(am, NaN, NaN, yc, 'EdgeColor', [0.6 0.6 0.6], 'LineWidth', sc*0.3, ...
+        'DisplayName', 'Shell yielded');
+end
+lg = legend(am, h, 'NumColumns', max(2, ceil(numel(h)/2)), 'Box', 'off', ...
+    'Interpreter', 'tex', 'AutoUpdate', 'off');   % at most two legend rows above the panels
 lg.ItemTokenSize = sc*[14 8];
 lg.FontSize = fs;
 lg.Units = 'centimeters';
@@ -317,6 +365,51 @@ for b = 1:numel(edges) - 1
     keep(r(imax)) = true;
 end
 idx = find(keep);
+end
+
+function cmap = frac_colormap(n, f_max)
+% White for f = 0, a pale blue for any nonzero fraction, then linear in f
+% from light to dark blue, with the mid blue placed at f = 0.1 (absolute)
+% or at half the scale, whichever comes first. For scales up to 0.2 the map
+% is therefore linear, and the size of clusters and small packets stays
+% distinguishable; for larger scales (up to 1) fractions of order 0.1 are
+% already mid blue instead of almost white.
+xm = min(0.1/f_max, 0.5);
+c = [0.84 0.91 0.96;      % just above zero
+     0.42 0.68 0.84;      % f = 0.1, or half the scale
+     0.03 0.19 0.42];     % top
+cmap = [1 1 1; interp1([0 xm 1], c, linspace(0, 1, n - 1))];
+end
+
+function fy = yield_fraction(sol, show, tol)
+% Number fraction of particles whose plastic shell is yielded at each time,
+% |sig_ext| >= (1 - tol)*sigma_y. Empty when shading is off or does not
+% apply (no plastic medium, sigma_y = 0, or no sig_ext in the solution).
+fy = [];
+if islogical(show) || isnumeric(show)
+    if ~show, return, end
+    explicit = true;
+else
+    explicit = false;                                    % 'auto'
+end
+p = sol.params;
+ok = isfield(sol, 'sig_ext') && isfield(p, 'external_medium') ...
+     && strcmpi(p.external_medium, 'plastic') && isfield(p, 'sigma_y') && p.sigma_y > 0;
+if ~ok
+    if explicit
+        warning('MechoCPM:plotFillingState', ...
+            'ShowYield: no plastic shell with sigma_y > 0 and sig_ext in this solution; not shaded.');
+    end
+    return
+end
+N = p.N_part(:);
+yielded = abs(sol.sig_ext) >= (1 - tol)*p.sigma_y;
+fy = double(yielded)*N/sum(N);
+end
+
+function tf = valid_show_yield(x)
+tf = ((ischar(x) || isstring(x)) && strcmpi(char(x), 'auto')) ...
+     || (isscalar(x) && (islogical(x) || isnumeric(x)));
 end
 
 function y = masked(y, keep)

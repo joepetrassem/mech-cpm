@@ -64,7 +64,61 @@ dashed = findobj(ax.main, 'Type', 'line', 'LineStyle', '--');
 verifyEmpty(testCase, dashed);    % legend proxies are only added when some row phase-separates
 end
 
+function test_small_fractions_visible_on_full_scale(testCase)
+[~, ax] = plot_filling_state(fake_sol(1, true), 'FracMax', 1);
+cm = colormap(ax.strip);
+verifyEqual(testCase, cm(1, :), [1 1 1]);                 % zero stays white
+verifyLessThan(testCase, mean(cm(2, :)), 0.95);           % any nonzero fraction is tinted
+i10 = 1 + ceil(0.1*(size(cm, 1) - 1));
+verifyLessThan(testCase, mean(cm(i10, :)), 0.7);          % f = 0.1 is mid blue, not washed out
+end
+
+function test_small_scale_stays_linear(testCase)
+% On a small scale the map is linear, so clusters and single packets differ
+[~, ax] = plot_filling_state(fake_sol(1, true), 'FracMax', 0.08);
+cm = colormap(ax.strip);
+n = size(cm, 1);
+i25 = 1 + ceil(0.25*(n - 1));  i50 = 1 + ceil(0.5*(n - 1));  i90 = 1 + ceil(0.9*(n - 1));
+verifyEqual(testCase, cm(i50, :), [0.42 0.68 0.84], 'AbsTol', 0.01);   % mid blue at half the scale
+verifyGreaterThan(testCase, mean(cm(i25, :)) - mean(cm(i90, :)), 0.3);
+end
+
+function test_yield_shading_for_plastic_shell(testCase)
+sol = fake_plastic_sol();
+[fig, ax] = plot_filling_state(sol);
+img = findobj(ax.main, 'Type', 'image');
+verifyNumElements(testCase, img, 1);
+rgb = squeeze(img.CData(1, :, :));                        % nb x 3
+yc = [0.99 0.90 0.74];
+verifyTrue(testCase, any(all(abs(rgb - yc) < 1e-9, 2)));  % fully yielded somewhere
+verifyTrue(testCase, any(all(rgb == 1, 2)));              % white where not yielded
+lg = findobj(fig, 'Type', 'legend');
+verifyTrue(testCase, any(strcmp(lg.String, 'Shell yielded')));
+% Shading lies under the particle lines
+kids = ax.main.Children;
+verifyGreaterThan(testCase, find(kids == img), find(strcmp(get(kids, 'Type'), 'line'), 1));
+end
+
+function test_no_yield_shading_without_plastic_shell(testCase)
+[~, ax] = plot_filling_state(fake_sol(1, true));
+verifyEmpty(testCase, findobj(ax.main, 'Type', 'image'));
+[~, ax] = plot_filling_state(fake_plastic_sol(), 'ShowYield', false);
+verifyEmpty(testCase, findobj(ax.main, 'Type', 'image'));
+end
+
 % -------------------------------------------------------------------------
+function sol = fake_plastic_sol()
+% fake_sol with a plastic shell that is yielded (in compression) between
+% 5 h and 15 h and elastic otherwise.
+sol = fake_sol(1, true);
+th = sol.t/3600;
+sol.sig_ext = zeros(size(sol.theta));
+sol.sig_ext(th > 5 & th < 15, :) = -0.8;
+sol.sig_ext(th >= 15 & th < 16, :) = -0.5;               % unloading: not yielded
+sol.params.external_medium = 'plastic';
+sol.params.sigma_y = 0.8;
+end
+
 function y = masked_col(sol, i)
 y = sol.theta(:, i);
 y(sol.s(:, i) == 0) = NaN;
