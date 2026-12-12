@@ -51,6 +51,9 @@ function [fig, ax] = plot_filling_state(sols, varargin)
 %                    and width (grey single phase, red phase separated,
 %                    dashed lines at +/- sigma_y for a plastic shell, and
 %                    the same yield shading). Default false.
+%     'YieldShadeAxes' Which axes carry the yield shading: 'auto' (default:
+%                    the stress axes when ShowStress is on, otherwise the
+%                    c_avg axes), 'main', 'stress' or 'both'.
 %     'StressHeight' Height of the stress axes in cm. Default 2.2.
 %     'StressLabel'  y label of the stress axes. Default
 %                    '\sigma_{rr}^{\rm ext}'.
@@ -97,6 +100,7 @@ addParameter(ip, 'ShowYield', 'auto', @valid_show_yield);
 addParameter(ip, 'YieldTol', 0.05, @(x) isscalar(x) && x >= 0 && x < 1);
 addParameter(ip, 'YieldColor', [0.99 0.90 0.74], @(x) isnumeric(x) && numel(x) == 3 && all(x >= 0 & x <= 1));
 addParameter(ip, 'ShowStress', false, @(x) isscalar(x) && (islogical(x) || isnumeric(x)));
+addParameter(ip, 'YieldShadeAxes', 'auto', @(x) any(strcmpi(char(x), {'auto', 'main', 'stress', 'both'})));
 addParameter(ip, 'StressHeight', 2.2, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'StressLabel', '\sigma_{rr}^{\rm ext}', @(x) ischar(x) || isstring(x));
 addParameter(ip, 'FracTicks', [], @(x) isempty(x) || (isnumeric(x) && isvector(x)));
@@ -124,6 +128,12 @@ ycl = 0.75*yc;                    % darker shade of the yield colour for the +/-
 any_yield = false;
 any_sigy  = false;
 show_stress = logical(o.ShowStress);
+shade_on = lower(char(o.YieldShadeAxes));
+if strcmp(shade_on, 'auto')
+    if show_stress, shade_on = 'stress'; else, shade_on = 'main'; end
+end
+shade_main   = any(strcmp(shade_on, {'main', 'both'}));
+shade_stress = show_stress && any(strcmp(shade_on, {'stress', 'both'}));
 
 % ---------------------------------------------- data common to all rows --
 frac = cell(nr, 1);
@@ -220,9 +230,11 @@ for k = 1:nr
         row = strip_row(sol.t(:)/3600, fy, t_max, nb);          % full data, not thinned
         rgb = 1 - row(:).*(1 - yc);                             % blend white -> YieldColor
         yield_img = repmat(reshape(rgb, [1 nb 3]), [2 1 1]);
-        image(am, 'XData', [dt/2, t_max - dt/2], 'YData', [0 1], ...
-            'CData', yield_img, 'HandleVisibility', 'off');
-        any_yield = true;
+        if shade_main
+            image(am, 'XData', [dt/2, t_max - dt/2], 'YData', [0 1], ...
+                'CData', yield_img, 'HandleVisibility', 'off');
+        end
+        any_yield = shade_main || shade_stress;
         dbg(sprintf('row %d: yield shading', k));
     end
 
@@ -295,7 +307,7 @@ for k = 1:nr
             end
             ymax = max([1.15*sy, 1.05*max(abs(sg(:))), eps]);
             set(at, 'YLim', [-ymax ymax]);
-            if ~isempty(yield_img)
+            if ~isempty(yield_img) && shade_stress
                 image(at, 'XData', [dt/2, t_max - dt/2], 'YData', [-ymax ymax], ...
                     'CData', yield_img, 'HandleVisibility', 'off');
             end

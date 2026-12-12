@@ -144,6 +144,11 @@ verifyEqual(testCase, sort(cellfun(@(y) y(1), get(dashed, 'YData'))), [-0.8; 0.8
 verifyNumElements(testCase, findobj(at, 'Type', 'image'), 1);
 verifyEqual(testCase, at.XLabel.String, 'Time (h)');
 verifyEmpty(testCase, ax(1).strip.XLabel.String);
+% With the stress panel, the shading moves off the c_avg axes by default
+verifyEmpty(testCase, findobj(ax(1).main, 'Type', 'image'));
+[~, ax] = plot_filling_state(sol, 'ShowStress', true, 'YieldShadeAxes', 'both');
+verifyNumElements(testCase, findobj(ax(1).main, 'Type', 'image'), 1);
+verifyNumElements(testCase, findobj(ax(1).stress, 'Type', 'image'), 1);
 end
 
 % -------------------------------------------------------------------------
