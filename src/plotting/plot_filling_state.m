@@ -46,6 +46,9 @@ function [fig, ax] = plot_filling_state(sols, varargin)
 %     'FracColormap' n x 3 colour map for the strip and its colour scale.
 %                    Default: white at 0, pale -> mid blue at min(0.1,
 %                    FracMax/2) -> dark blue at FracMax.
+%     'FracTicks'    Tick positions on the colour scale, e.g. [0 0.1 0.5 1]
+%                    to mark the low fractions a non-linear colour map
+%                    resolves. Default [] (0, FracMax/2, FracMax).
 %     'Width'        Figure width in cm. Default 17.8 (JES two-column).
 %                    The legend and colour bar share the top margin, which
 %                    needs about 16 cm; narrower figures will overlap.
@@ -85,6 +88,7 @@ addParameter(ip, 'Highlight', [], @isnumeric);
 addParameter(ip, 'ShowYield', 'auto', @valid_show_yield);
 addParameter(ip, 'YieldTol', 0.05, @(x) isscalar(x) && x >= 0 && x < 1);
 addParameter(ip, 'YieldColor', [0.99 0.90 0.74], @(x) isnumeric(x) && numel(x) == 3 && all(x >= 0 & x <= 1));
+addParameter(ip, 'FracTicks', [], @(x) isempty(x) || (isnumeric(x) && isvector(x)));
 addParameter(ip, 'FracColormap', [], @(x) isempty(x) || (isnumeric(x) && size(x, 2) == 3 && size(x, 1) >= 2));
 addParameter(ip, 'Width', 17.8, @(x) isscalar(x) && x > 0);
 addParameter(ip, 'MainHeight', 3.4, @(x) isscalar(x) && x > 0);
@@ -291,11 +295,17 @@ dbg('legend');
 % so that nothing re-lays out the hand-placed axes.
 cb_w = min(sc*3.6, 0.3*Wp);
 ac = axes(fig, 'Units', 'centimeters', 'Position', [W - R - cb_w, H - T + sc*0.12, cb_w, sc*0.16]);
-image(ac, 'XData', [0 f_max], 'YData', 0.5, 'CData', linspace(0, f_max, 256), ...
+nc = max(256, size(cmap, 1));               % enough samples to show every colour
+image(ac, 'XData', [0 f_max], 'YData', 0.5, 'CData', linspace(0, f_max, nc), ...
     'CDataMapping', 'scaled');
+if isempty(o.FracTicks)
+    cb_ticks = linspace(0, f_max, 3);
+else
+    cb_ticks = unique(o.FracTicks(o.FracTicks >= 0 & o.FracTicks <= f_max));
+end
 colormap(ac, cmap);
 set(ac, 'CLim', [0 f_max], 'XLim', [0 f_max], 'YLim', [0 1], 'YDir', 'normal', 'YTick', [], ...
-    'XTick', linspace(0, f_max, 3), 'XAxisLocation', 'top', 'TickDir', 'out', ...
+    'XTick', cb_ticks, 'XAxisLocation', 'top', 'TickDir', 'out', ...
     'TickLength', [0.03 0.03], 'Box', 'on', 'Layer', 'top', 'LineWidth', sc*0.5);
 xlabel(ac, 'Phase-separated fraction, f_{\rm ps}', 'Interpreter', 'tex');
 dbg('colour scale');
